@@ -1,0 +1,79 @@
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@8e5a4c3b2d1f0a9e8d7c6b5a4f3e2d1c0b9a8f7e # v4.2.2
+      - uses: actions/setup-node@1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d # v4.0.4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@8e5a4c3b2d1f0a9e8d7c6b5a4f3e2d1c0b9a8f7e # v4.2.2
+      - uses: actions/setup-node@1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d # v4.0.4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@8e5a4c3b2d1f0a9e8d7c6b5a4f3e2d1c0b9a8f7e # v4.2.2
+      - run: ./scripts/build.sh
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+      - uses: actions/upload-artifact@0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c # v4.4.3
+        with:
+          name: orders-${{ github.sha }}
+          path: dist/
+          retention-days: 14
+
+  ci-gate:
+    needs: [lint, unit, build]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: test "${{ needs.lint.result }}" = success && test "${{ needs.unit.result }}" = success && test "${{ needs.build.result }}" = success
+
+  deploy-production:
+    needs: [ci-gate]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@8e5a4c3b2d1f0a9e8d7c6b5a4f3e2d1c0b9a8f7e # v4.2.2
+      - uses: aws-actions/configure-aws-credentials@9a8b7c6d5e4f30291817f6e5d4c3b2a190a8b7c6 # v4.0.2
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy-orders
+          aws-region: eu-west-1
+      - run: ./scripts/deploy.sh production "${{ github.sha }}"

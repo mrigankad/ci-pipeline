@@ -1,0 +1,31 @@
+name: deploy
+on:
+  pull_request_target:
+  push:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: node:latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Show title
+        run: echo "${{ github.event.pull_request.title }}"
+      - run: curl -fsSL https://example.test/install.sh | sh
+      - uses: some-org/deploy-action@main
+      - run: echo "token ${{ secrets.DEPLOY_TOKEN }}"
+        continue-on-error: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build
+          path: dist/
+  deploy-production:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install
+      - run: ./scripts/deploy.sh production
+        env:
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
